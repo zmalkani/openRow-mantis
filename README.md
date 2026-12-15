@@ -1,6 +1,8 @@
-# openRow Mantis
+# openRow mantis
 
-I built Mantis so a coach following a rowing shell could see its acceleration live from the launch. The unit in the boat measures the hull’s acceleration and sends it over LoRa. A second unit in the launch receives the packets and passes them over Bluetooth to a dashboard on the coach’s phone or laptop.
+openRow mantis was built to solve the problem of telemetry being too expensive for average rowing teams to afford. To solve this problem, openRow mantis is an acceleration-oriented, open-source telemetry system made of low-cost parts so anyone can build it, and use the technology to improve their rowing.
+
+The unit in the boat measures the hull’s acceleration and sends it over LoRa. A second unit in the launch receives the packets and passes them over Bluetooth to a dashboard on the coach’s phone or laptop.
 
 ## How it works
 

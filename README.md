@@ -19,7 +19,7 @@ The radio link is one-way, from the shell to the launch. Each packet is 18 bytes
 | ADXL345 accelerometer | 1 | Connect to the TX board over I²C. SDA goes to GPIO 7 and SCL goes to GPIO 6. |
 | 915 MHz antenna with U.FL connection | 2 | Attach one to each board before plugging in USB or battery power. Transmitting without an antenna can damage the radio. |
 | 3.7 V LiPo battery | 2 | One per board. |
-| Waterproof case or dry bag | 1+ | Protect the TX unit in the shell. |
+| 3D printed case or dry bag | 1+ | Protect the TX unit in the shell. |
 | Jumper wires | A few | For wiring the ADXL345 to the TX board. |
 
 ## Flashing the boards

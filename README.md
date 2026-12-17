@@ -33,10 +33,41 @@ If you’re setting up more than one boat, give each transmitter its own four-di
 
 1. Power on both units. Check the RX OLED for incoming packets.
 2. Click **Connect** in the dashboard and select `openRow_RX` in the Bluetooth picker. The status dot turns green when the dashboard connects.
-3. The graph plots acceleration over time. The **Acceleration** card shows the current acceleration magnitude, and **Device Uptime** shows how long the TX has been running.
-4. Use the export buttons at the top to save your session.
+3. The graph plots acceleration over time. The **Acceleration** card shows the signed X-axis acceleration, and **Device Uptime** shows how long the TX has been running.
+4. Keep the tab visible during capture. Pause view freezes the plots while packets continue to record. Export CSV before navigating away. CSV preserves all transmitter IDs. For TXT, select a single transmitter if several are present.
 
-If `openRow_RX` doesn’t show up, check that the receiver is powered on and disconnect it from any other tab. If the dashboard connects but the graph stays blank, check whether the packet count on the RX OLED is increasing. If you change the BLE UUIDs in `RXmain.cpp`, update the **Service UUID** and **Char UUID** fields in the dashboard to match.
+If `openRow_RX` doesn’t show up, check that the receiver is powered on and disconnect it from any other tab. If the dashboard connects but the graph stays blank, check whether the packet count on the RX OLED is increasing. If you change the BLE UUIDs in `RXmain.cpp`, update the **Service UUID** and **Characteristic UUID** fields in the dashboard to match.
+
+## Reviewing a session
+
+Serve this directory with `python3 -m http.server 8000 --bind 127.0.0.1` and open [the dashboard](http://127.0.0.1:8000/). The same static files work on GitHub Pages. ES modules and the analysis worker need an HTTP origin. No build or data service is involved.
+
+Open Session Analysis and drop a CSV or TXT recording. TXT requires choosing the packet layout. CSV columns can be in any order. Use **Analyze** to choose the device for statistics, manual edits and interval exports. Checkboxes control the plotted traces independently.
+
+- Drag the overview or its handles to focus on a piece. Scroll or pinch over a trace to zoom and drag to pan. Double-click to fit.
+- Shift-drag or choose **Select interval** to measure a piece. Name it and save it. Click a saved name to change its boundaries. Saved intervals are associated with the filename, size, modification time and session length in local storage. A renamed or copied file may have a different key.
+- Zoom in and choose **Edit strokes** to add a peak or remove a marker. Corrections last until reimport or reload. Select multiple numbered rows below the overlay to inspect individual cycles.
+- Graph smoothing is for display only. Stroke detection has its own filter. The table uses raw extrema and complete cycles. Compare timing CV across pieces of similar intensity.
+
+### Interpretation
+
+Device uptime is anchored to receiver wall time when available. Clock resets are inferred from sustained backward jumps. An unknown delay across a TXT reset cannot be recovered. Duplicates retain the first sample. Short packet losses break the graph and reduce recorded time, though peak detection can still use surrounding samples across up to 3.5 nominal steps capped at 210 ms. Normalized curves omit interrupted cycles. Missing values stay missing.
+
+Acceleration depends on mounting direction. Choose the appropriate polarity and check markers visually. Detection uses an approximately 180 ms centered moving average, a local signal and noise threshold, and at least 1.02 seconds between automatic peaks. Acceleration peaks are landmarks, not catch or finish events. Force-based phase estimates require identifiable pulses and a nominal sample interval of 120 ms or less. They use 12% of peak force as a heuristic threshold. No boat speed, distance, split or power is inferred.
+
+### Reproducing validation
+
+Run `npm test` with Node 22 or later. Run `node tests/synthetic.mjs` to create labeled CSV, TXT and timestamp truth files in `/tmp/openrow-synthetic`. The optional browser suite uses Playwright and Chromium. Install them for testing with `npm install --no-save --package-lock=false playwright` and `npx playwright install chromium`, then run `node tests/browser.cjs`. Set `TEST_CHROME` to use an existing headless executable.
+
+| Synthetic fixture | Known peaks | Matched within ±200 ms | Detected |
+| --- | ---: | ---: | ---: |
+| 90 min steady, 270,000 samples | 1800 | 1800 | 1800 |
+| 3 × 20 min with rests | 1441 | 1441 | 1441 |
+| Race-style effort | 225 | 224 | 224 |
+| Two devices, losses and reset, first device scored | 141 | 141 | 141 |
+| Noisy acceleration | 131 | 131 | 131 |
+
+Each reference peak can match once. These deterministic signals share a simplified pulse model. The results describe regression coverage only. Validate against synchronized real recordings before relying on the timing estimates. The browser suite uses a simulated Bluetooth characteristic. Physical checks still include pairing, reconnects, sustained packet delivery, multi-transmitter reception, sensor direction, force calibration and visibility on the water.
 
 ## Radio setup
 
@@ -52,7 +83,9 @@ Antenna placement affects range. Keep the antennas up and clear of the hull wher
 | `src/RXmain.cpp` | Receives LoRa packets and forwards the readings over BLE. |
 | `src/platformio.ini` | PlatformIO configuration for both boards. |
 | `mantis.html` | Live Mantis dashboard. |
-| `index.html` | Landing page for Mantis and V1. |
-| `v1.html` | Original openRow dashboard. |
+| `index.html` | Dashboard selector. |
+| `v1.html` | V1 live dashboard. |
+| `viewer.html` | Local session analysis. |
+| `web/` | Shared browser modules and styles. |
 
 Issues and pull requests are welcome.

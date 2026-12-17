@@ -9,6 +9,7 @@
 #include <NimBLEUtils.h>
 #include <NimBLEAdvertising.h>
 
+#include "dashboard.h"
 #include "logo.h"
 
 namespace {
@@ -47,6 +48,7 @@ constexpr float kLoRaTcxoVoltage = 1.7;
 
 SX1262 radio = new Module(kLoRaNss, kLoRaDio1, kLoRaRst, kLoRaBusy);
 Adafruit_SSD1306 display(kOledWidth, kOledHeight, &Wire, kOledRst);
+BatteryMonitor battery;
 
 // Binary telemetry packet — must match TXmain.cpp exactly
 struct __attribute__((packed)) TelemetryPacket {
@@ -134,13 +136,6 @@ bool startDisplay() {
     return false;
   }
 
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-  display.setCursor(0, 0);
-  display.println(F("openRow receiver"));
-  display.println(F("waiting for LoRa"));
-  display.display();
   return true;
 }
 
@@ -186,73 +181,43 @@ void updateDisplay() {
     return;
   }
 
-  const uint32_t nowMs = millis();
   const bool hasPacket = packetCount > 0;
-  const bool packetFresh = hasPacket && (nowMs - lastPacketAtMs <= kPacketStaleMs);
+  const bool packetFresh = hasPacket && (millis() - lastPacketAtMs <= kPacketStaleMs);
+  const char* radioStatus = !radioReady ? "RF ERR" : (packetFresh ? "LIVE" : "WAIT");
+  dashboard::header(display, "openRow RX", radioStatus);
+  dashboard::acceleration(display, lastAccXMps2, hasPacket, 72);
 
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-
-  display.setCursor(0, 0);
-  display.print(F("openRow rx"));
-
-  display.setCursor(88, 0);
-  if (!radioReady) {
-    display.print(F("RF ERR"));
-  } else {
-    display.print(packetFresh ? F("LIVE") : F("WAIT"));
-  }
-  display.drawFastHLine(0, 10, kOledWidth, SSD1306_WHITE);
-
-  display.setCursor(0, 13);
-  display.print(F("id "));
+  char text[24];
   if (hasPacket) {
-    char idBuffer[5];
-    snprintf(idBuffer, sizeof(idBuffer), "%04u", lastDeviceId);
-    display.print(idBuffer);
+    snprintf(text, sizeof(text), "%.0f dBm", lastRssiDbm);
+    dashboard::rightText(display, 15, text);
+    snprintf(text, sizeof(text), "SNR %.1f", lastSnrDb);
+    dashboard::rightText(display, 25, text);
+    snprintf(text, sizeof(text), "ID %04u", static_cast<unsigned>(lastDeviceId));
   } else {
-    display.print(F("----"));
+    dashboard::rightText(display, 15, "-- dBm");
+    dashboard::rightText(display, 25, "SNR --");
+    snprintf(text, sizeof(text), "ID ----");
   }
-  display.print(F(" pkts "));
-  display.print(packetCount);
-  display.drawFastHLine(0, 24, kOledWidth, SSD1306_WHITE);
 
-  display.setCursor(0, 28);
-  display.print(F("ts "));
+  display.setCursor(2, 38);
+  display.print(text);
+  snprintf(text, sizeof(text), "#%lu", static_cast<unsigned long>(packetCount));
+  dashboard::rightText(display, 38, text);
+
+  display.setCursor(2, 46);
+  display.print(F("t "));
   if (hasPacket) {
     display.print(lastTimestampMs);
     display.print(F(" ms"));
   } else {
     display.print(F("--"));
   }
-  display.drawFastHLine(0, 38, kOledWidth, SSD1306_WHITE);
 
-  display.setCursor(0, 42);
-  if (hasPacket) {
-    display.print(F("X:"));
-    display.print(lastAccXMps2, 2);
-  } else {
-    display.print(F("acc --"));
-  }
-
-  display.setCursor(0, 53);
-  if (hasPacket) {
-    display.print(F("m/s2"));
-  }
-
-  display.drawFastVLine(86, 39, 25, SSD1306_WHITE);
-  display.setCursor(92, 42);
-  if (hasPacket) {
-    display.print(lastRssiDbm, 0);
-    display.print(F("dB"));
-    display.setCursor(92, 53);
-    display.print(F("S "));
-    display.print(lastSnrDb, 1);
-  } else {
-    display.print(F("no pkt"));
-  }
-
+  dashboard::batteryFooter(display, battery);
+  const bool bleConnected = bleReady && pServer && pServer->getConnectedCount() > 0;
+  const char* bleStatus = !bleReady ? "BLE ERR" : (bleConnected ? "BLE ON" : "BLE OFF");
+  dashboard::rightText(display, 56, bleStatus);
   display.display();
 }
 
@@ -320,6 +285,7 @@ void setup() {
     Serial.println(F("LoRa receiver ready"));
   }
 
+  battery.begin();
   updateDisplay();
 }
 
@@ -329,6 +295,7 @@ void loop() {
   }
 
   const uint32_t nowMs = millis();
+  battery.update(nowMs);
   if (nowMs - lastDisplayAtMs >= kDisplayRefreshMs) {
     lastDisplayAtMs = nowMs;
     updateDisplay();

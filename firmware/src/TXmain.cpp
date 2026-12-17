@@ -5,6 +5,7 @@
 #include <SPI.h>
 #include <Wire.h>
 
+#include "dashboard.h"
 #include "logo.h"
 
 namespace {
@@ -23,14 +24,9 @@ constexpr int kImuScl = 6;
 
 constexpr int kOledRst = 21;
 constexpr int kVextCtrl = 36;
-constexpr int kBatteryAdcPin = 1;
-constexpr int kBatteryAdcEnablePin = 37;  // ADC_CTRL: active-LOW MOSFET gates the divider
 constexpr uint8_t kOledAddress = 0x3C;
 constexpr int kOledWidth = 128;
 constexpr int kOledHeight = 64;
-constexpr float kBatteryDividerRatio = 4.9f * 1.045f;  // Meshtastic Heltec V3: 4.9 * 1.045
-constexpr float kBatteryEmptyVolts = 3.30f;
-constexpr float kBatteryFullVolts = 4.20f;
 
 
 // Heltec WiFi LoRa 32 V3 onboard SX1262 wiring.
@@ -53,6 +49,7 @@ constexpr float kLoRaTcxoVoltage = 1.7;
 
 SX1262 radio = new Module(kLoRaNss, kLoRaDio1, kLoRaRst, kLoRaBusy);
 Adafruit_SSD1306 display(kOledWidth, kOledHeight, &Wire, kOledRst);
+BatteryMonitor battery;
 
 // Binary telemetry packet — 10 bytes: timestamp + X axis + device ID
 struct __attribute__((packed)) TelemetryPacket {
@@ -147,12 +144,6 @@ bool startDisplay() {
   
   Serial.println(F("  OLED init success"));
 
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-  display.setCursor(0, 0);
-  display.println(F("openRow HV3 mvp ptp"));
-  display.display();
   return true;
 }
 
@@ -205,64 +196,22 @@ bool startIMU() {
   return true;
 }
 
-void updateDisplay(uint32_t timestampMs, float accMps2) {
+void updateDisplay(uint32_t timestampMs) {
   if (!displayReady) {
     return;
   }
 
-  
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
+  dashboard::header(display, "openRow TX", radioReady ? "LIVE" : "RF ERR");
+  dashboard::acceleration(display, lastAccXMps2, true, display.width() - 4);
 
-  display.setTextSize(1);
-  display.setCursor(0, 0);
-  display.print(F("openRow tx"));
+  char text[24];
+  snprintf(text, sizeof(text), "ID %04d", ID);
+  display.setCursor(2, 42);
+  display.print(text);
+  snprintf(text, sizeof(text), "%lums", static_cast<unsigned long>(timestampMs));
+  dashboard::rightText(display, 42, text);
 
-  display.setCursor(88, 0);
-  display.print(radioReady ? F("LIVE") : F("RFERR"));
-  display.drawFastHLine(0, 10, kOledWidth, SSD1306_WHITE);
-
-  display.setCursor(0, 14);
-  display.print(F("ID "));
-  char idBuffer[5];
-  snprintf(idBuffer, sizeof(idBuffer), "%04d", ID);
-  display.print(idBuffer);
-
-  display.setCursor(64, 14);
-  display.print(F("t "));
-  display.print(timestampMs);
-  display.drawFastHLine(0, 25, kOledWidth, SSD1306_WHITE);
-
-  display.setCursor(0, 29);
-  display.setTextSize(2);
-  display.print(lastAccXMps2, 2);
-  display.setTextSize(1);
-  display.print(F(" m/s2"));
-
-  display.drawFastVLine(86, 26, 38, SSD1306_WHITE);
-  display.setCursor(92, 34);
-  // Heltec V3 enable sequence from Meshtastic Power.cpp:
-  // read current state, invert it, write inverted — ensures MOSFET is toggled on
-  pinMode(kBatteryAdcEnablePin, INPUT);
-  uint8_t adcEnableVal = !(digitalRead(kBatteryAdcEnablePin));
-  pinMode(kBatteryAdcEnablePin, OUTPUT);
-  digitalWrite(kBatteryAdcEnablePin, adcEnableVal);
-  delay(10);
-  uint32_t rawMv = analogReadMilliVolts(kBatteryAdcPin);
-  uint32_t raw = analogRead(kBatteryAdcPin);
-  // Disable: set back to ANALOG mode (Meshtastic Heltec V3 disable sequence)
-  pinMode(kBatteryAdcEnablePin, ANALOG);
-  Serial.printf("BATT raw=%lu mV=%lu\n", raw, rawMv);
-  float batteryVolts = (rawMv / 1000.0f) * kBatteryDividerRatio;
-  float batteryPct = (batteryVolts - kBatteryEmptyVolts) / (kBatteryFullVolts - kBatteryEmptyVolts) * 100.0f;
-  batteryPct = constrain(batteryPct, 0.0f, 100.0f);
-
-  display.print(batteryPct);
-  display.print(F("%"));
-  display.setCursor(92, 48);
-  display.print(batteryVolts, 2);
-  display.print(F("V"));
-
+  dashboard::batteryFooter(display, battery);
   display.display();
 }
 
@@ -290,11 +239,6 @@ void setup() {
   delay(500);
   Serial.println(F("\n\n=== openRow startup ==="));
 
-  // Meshtastic Heltec V3 variant: ADC_ATTEN_DB_2_5 for high-resistance divider (~0.7-0.9V range)
-  analogSetPinAttenuation(kBatteryAdcPin, ADC_2_5db);
-  // ADC_CTRL GPIO37: leave floating (ANALOG mode) until a read is needed
-  pinMode(kBatteryAdcEnablePin, ANALOG);
-
   Serial.println(F("Starting display..."));
   displayReady = startDisplay();
   showSplash();
@@ -315,11 +259,13 @@ void setup() {
   }
 
   Serial.println(F("Setup complete. Entering loop."));
-  updateDisplay(millis(), 0);
+  battery.begin();
+  updateDisplay(millis());
 }
 
 void loop() {
   const uint32_t nowMs = millis();
+  battery.update(nowMs);
 
   // Finish previous transmit and arm for next
   if (txComplete && nowMs - lastPacketAtMs >= kPacketIntervalMs) {
@@ -333,6 +279,6 @@ void loop() {
   // Display update on its own slower timer — decoupled from TX
   if (nowMs - lastDisplayAtMs >= kDisplayIntervalMs) {
     lastDisplayAtMs = nowMs;
-    updateDisplay(nowMs, 0);
+    updateDisplay(nowMs);
   }
 }

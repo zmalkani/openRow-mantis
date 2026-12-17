@@ -1,4 +1,6 @@
 #include <Arduino.h>
+#include <driver/rtc_io.h>
+#include <esp_sleep.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <RadioLib.h>
@@ -16,6 +18,8 @@ namespace {
 
 
 constexpr uint32_t kSerialBaud = 115200;
+constexpr gpio_num_t kPrgButton = GPIO_NUM_0;
+constexpr uint32_t kButtonDebounceMs = 30;
 constexpr uint32_t kDisplayRefreshMs = 250;
 constexpr uint32_t kPacketStaleMs = 3000;
 constexpr bool kVerbosePacketLogs = false;
@@ -256,9 +260,48 @@ void handleReceivedPacket() {
   }
 }
 
+void checkPowerButton() {
+  // Require a stable release after boot so a held wake press is ignored.
+  enum class State { WaitForRelease, Ready, Pressed };
+  static State state = State::WaitForRelease;
+  static bool lastPressed = true;
+  static uint32_t changedAt = 0;
+  const bool pressed = digitalRead(kPrgButton) == LOW;
+  const uint32_t now = millis();
+  if (pressed != lastPressed) {
+    lastPressed = pressed;
+    changedAt = now;
+  }
+  if (now - changedAt < kButtonDebounceMs) return;
+
+  if (pressed) {
+    if (state == State::Ready) state = State::Pressed;
+    return;
+  }
+  if (state != State::Pressed) {
+    state = State::Ready;
+    return;
+  }
+
+  // EXT0 is level-triggered. Sleep only after PRG has been released.
+  state = State::Ready;
+  if (esp_sleep_enable_ext0_wakeup(kPrgButton, LOW) != ESP_OK) {
+    Serial.println(F("Cannot enable PRG wakeup. Staying awake."));
+    return;
+  }
+  if (displayReady) display.ssd1306_command(SSD1306_DISPLAYOFF);
+  Wire.end();
+  digitalWrite(kVextCtrl, HIGH);
+  if (radioReady) radio.sleep(false);
+  if (bleReady) NimBLEDevice::deinit();
+  esp_deep_sleep_start();
+}
+
 }  // namespace
 
 void setup() {
+  rtc_gpio_deinit(kPrgButton);  // Restore digital input after EXT0 wake.
+  pinMode(kPrgButton, INPUT_PULLUP);
   Serial.begin(kSerialBaud);
   delay(500);
 
@@ -290,6 +333,7 @@ void setup() {
 }
 
 void loop() {
+  checkPowerButton();
   if (receivedFlag) {
     handleReceivedPacket();
   }

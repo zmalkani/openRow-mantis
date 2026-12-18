@@ -140,6 +140,7 @@ bool startDisplay() {
     return false;
   }
 
+  display.setRotation(dashboard::kRotation);
   return true;
 }
 
@@ -188,40 +189,22 @@ void updateDisplay() {
   const bool hasPacket = packetCount > 0;
   const bool packetFresh = hasPacket && (millis() - lastPacketAtMs <= kPacketStaleMs);
   const char* radioStatus = !radioReady ? "RF ERR" : (packetFresh ? "LIVE" : "WAIT");
-  dashboard::header(display, "openRow RX", radioStatus);
-  dashboard::acceleration(display, lastAccXMps2, hasPacket, 72);
+  const bool bleConnected = bleReady && pServer && pServer->getConnectedCount() > 0;
+  dashboard::header(display, "RX", radioStatus);
+  dashboard::row(display, 14, "BLE", !bleReady ? "ERR" : (bleConnected ? "ON" : "OFF"));
+  dashboard::acceleration(display, lastAccXMps2, hasPacket);
 
   char text[24];
-  if (hasPacket) {
-    snprintf(text, sizeof(text), "%.0f dBm", lastRssiDbm);
-    dashboard::rightText(display, 15, text);
-    snprintf(text, sizeof(text), "SNR %.1f", lastSnrDb);
-    dashboard::rightText(display, 25, text);
-    snprintf(text, sizeof(text), "ID %04u", static_cast<unsigned>(lastDeviceId));
-  } else {
-    dashboard::rightText(display, 15, "-- dBm");
-    dashboard::rightText(display, 25, "SNR --");
-    snprintf(text, sizeof(text), "ID ----");
-  }
-
-  display.setCursor(2, 38);
-  display.print(text);
-  snprintf(text, sizeof(text), "#%lu", static_cast<unsigned long>(packetCount));
-  dashboard::rightText(display, 38, text);
-
-  display.setCursor(2, 46);
-  display.print(F("t "));
-  if (hasPacket) {
-    display.print(lastTimestampMs);
-    display.print(F(" ms"));
-  } else {
-    display.print(F("--"));
-  }
-
+  snprintf(text, sizeof(text), "%.0f", lastRssiDbm);
+  dashboard::row(display, 55, "dBm", hasPacket ? text : "--");
+  snprintf(text, sizeof(text), "%.1f", lastSnrDb);
+  dashboard::row(display, 65, "SNR", hasPacket ? text : "--");
+  snprintf(text, sizeof(text), "%04u", static_cast<unsigned>(lastDeviceId));
+  dashboard::row(display, 75, "ID", hasPacket ? text : "----");
+  snprintf(text, sizeof(text), "%lu", static_cast<unsigned long>(packetCount));
+  dashboard::row(display, 85, strlen(text) <= 6 ? "Pkts" : "#", text);
+  dashboard::timestamp(display, lastTimestampMs, hasPacket);
   dashboard::batteryFooter(display, battery);
-  const bool bleConnected = bleReady && pServer && pServer->getConnectedCount() > 0;
-  const char* bleStatus = !bleReady ? "BLE ERR" : (bleConnected ? "BLE ON" : "BLE OFF");
-  dashboard::rightText(display, 56, bleStatus);
   display.display();
 }
 

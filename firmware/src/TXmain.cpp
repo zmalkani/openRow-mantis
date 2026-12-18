@@ -144,6 +144,7 @@ bool startDisplay() {
   
   Serial.println(F("  OLED init success"));
 
+  display.setRotation(dashboard::kRotation);
   return true;
 }
 
@@ -201,15 +202,18 @@ void updateDisplay(uint32_t timestampMs) {
     return;
   }
 
-  dashboard::header(display, "openRow TX", radioReady ? "LIVE" : "RF ERR");
-  dashboard::acceleration(display, lastAccXMps2, true, display.width() - 4);
+  dashboard::header(display, "TX", radioReady ? "LIVE" : "RF ERR");
+  dashboard::row(display, 14, "openRow", "");
+  dashboard::acceleration(display, lastAccXMps2, true);
 
   char text[24];
-  snprintf(text, sizeof(text), "ID %04d", ID);
-  display.setCursor(2, 42);
+  snprintf(text, sizeof(text), "%04d", ID);
+  dashboard::row(display, 58, "Device ID", "");
+  display.setTextSize(2);
+  display.setCursor((display.width() - 12 * static_cast<int>(strlen(text))) / 2, 71);
   display.print(text);
-  snprintf(text, sizeof(text), "%lums", static_cast<unsigned long>(timestampMs));
-  dashboard::rightText(display, 42, text);
+  display.setTextSize(1);
+  dashboard::timestamp(display, timestampMs, true);
 
   dashboard::batteryFooter(display, battery);
   display.display();

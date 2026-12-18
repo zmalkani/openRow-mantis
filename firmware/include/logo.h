@@ -75,9 +75,20 @@ const unsigned char kOpenRowLogo[] PROGMEM = {
 // Draws the openRow logo centered on the display and holds it for ~1s.
 inline void showOpenRowSplash(Adafruit_SSD1306& display) {
   display.clearDisplay();
-  display.drawBitmap((display.width() - kLogoWidth) / 2,
-                     (display.height() - kLogoHeight) / 2,
-                     kOpenRowLogo, kLogoWidth, kLogoHeight, SSD1306_WHITE);
+  // Scale the 84x63 bitmap to 64x48 while preserving its aspect ratio.
+  const int width = display.width();
+  const int height = width * kLogoHeight / kLogoWidth;
+  const int top = (display.height() - height) / 2;
+  constexpr int stride = (kLogoWidth + 7) / 8;
+  for (int y = 0; y < height; ++y) {
+    const int row = ((2 * y + 1) * kLogoHeight / (2 * height)) * stride;
+    for (int x = 0; x < width; ++x) {
+      const int sx = (2 * x + 1) * kLogoWidth / (2 * width);
+      if (pgm_read_byte(kOpenRowLogo + row + sx / 8) & (0x80 >> (sx % 8))) {
+        display.drawPixel(x, top + y, SSD1306_WHITE);
+      }
+    }
+  }
   display.display();
   delay(kSplashDurationMs);
 }
